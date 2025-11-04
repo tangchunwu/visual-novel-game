@@ -462,7 +462,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   // Dev console: jump buttons
-  $$("#dev-console .dev-actions button[data-jump]").forEach((btn) => {
+  $("#dev-console .dev-actions button[data-jump]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const target = btn.getAttribute("data-jump");
       if (Scenes[target]) {
@@ -474,5 +474,133 @@ document.addEventListener("DOMContentLoaded", () => {
         toggleDevConsole(false);
       }
     });
+  });
+});
+
+/* Weather Card */
+const WEATHER_MAP = {
+  0: "晴",
+  1: "少云",
+  2: "多云",
+  3: "阴",
+  45: "雾",
+  48: "霜雾",
+  51: "细雨",
+  53: "小雨",
+  55: "中雨",
+  56: "冻雨（细）",
+  57: "冻雨（强）",
+  61: "小雨",
+  63: "中雨",
+  65: "大雨",
+  66: "冻雨（小）",
+  67: "冻雨（大）",
+  71: "小雪",
+  73: "中雪",
+  75: "大雪",
+  77: "霰",
+  80: "阵雨（小）",
+  81: "阵雨（中）",
+  82: "阵雨（大）",
+  85: "阵雪（小）",
+  86: "阵雪（大）",
+  95: "雷暴",
+  96: "雷暴伴有小冰雹",
+  99: "雷暴伴有大冰雹",
+};
+function mapWeatherCode(code) {
+  return WEATHER_MAP[code] || "未知天气";
+}
+function weatherEmoji(code) {
+  if (code === 0) return "☀️";
+  if ([1, 2].includes(code)) return "⛅";
+  if (code === 3) return "☁️";
+  if ([45, 48].includes(code)) return "🌫️";
+  if ([51, 53, 55, 61, 63, 65, 80, 81, 82].includes(code)) return "🌧️";
+  if ([66, 67].includes(code)) return "🌧️🧊";
+  if ([71, 73, 75, 77, 85, 86].includes(code)) return "❄️";
+  if ([95, 96, 99].includes(code)) return "⛈️";
+  return "🌈";
+}
+async function fetchJSON(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("网络错误");
+  return res.json();
+}
+async function lookupCity(name) {
+  if (!name) throw new Error("请输入城市名");
+  const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=1&language=zh&format=json`;
+  const data = await fetchJSON(url);
+  const loc = data.results && data.results[0];
+  if (!loc) throw new Error("未找到该城市");
+  return loc;
+}
+function setLoading(btn) {
+  if (!btn) return;
+  btn.disabled = true;
+  btn.textContent = "查询中...";
+}
+function clearLoading(btn) {
+  if (!btn) return;
+  btn.disabled = false;
+  btn.textContent = "查询";
+}
+function showError(el, msg) {
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.remove("hidden");
+}
+function clearError(el) {
+  if (!el) return;
+  el.textContent = "";
+  el.classList.add("hidden");
+}
+function renderWeather(el, data) {
+  if (!el) return;
+  const { cityName, country, current } = data;
+  const code = current.weather_code;
+  const desc = mapWeatherCode(code);
+  const emoji = weatherEmoji(code);
+  const temp = Math.round(current.temperature_2m);
+  const wind = Math.round(current.wind_speed_10m);
+  el.innerHTML = `
+    <div class="wc-main">
+      <div class="wc-emoji">${emoji}</div>
+      <div>
+        <div class="wc-temp">${temp}°C</div>
+        <div class="wc-meta">${desc}</div>
+      </div>
+    </div>
+    <div class="wc-meta">${cityName} · ${country} · 风速 ${wind} m/s</div>
+  `;
+}
+async function loadWeatherByCity(name, ctx) {
+  const { wcResult, wcError, wcSearchBtn } = ctx;
+  clearError(wcError);
+  setLoading(wcSearchBtn);
+  try {
+    const loc = await lookupCity(name);
+    const { latitude, longitude, name: cityName, country } = loc;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,weather_code,wind_speed_10m`;
+    const data = await fetchJSON(url);
+    renderWeather(wcResult, { cityName, country, latitude, longitude, current: data.current });
+  } catch (e) {
+    showError(wcError, e.message || "查询失败");
+  } finally {
+    clearLoading(wcSearchBtn);
+  }
+}
+document.addEventListener("DOMContentLoaded", () => {
+  const wcCityInput = $("#wc-city");
+  const wcSearchBtn = $("#wc-search-btn");
+  const wcResult = $("#wc-result");
+  const wcError = $("#wc-error");
+  if (!wcCityInput || !wcSearchBtn || !wcResult || !wcError) return;
+  wcSearchBtn.addEventListener("click", () => {
+    const name = wcCityInput.value.trim();
+    loadWeatherByCity(name, { wcResult, wcError, wcSearchBtn });
+  });
+  wcCityInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") wcSearchBtn.click();
   });
 });

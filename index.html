@@ -20,6 +20,19 @@
           <button id="continue-btn" class="primary" disabled>Continue</button>
           <button id="newgame-btn" class="secondary">Start New Game</button>
         </div>
+        <div id="weather-card" class="weather-card">
+          <div class="wc-header">
+            <h3>天气</h3>
+            <div class="wc-search">
+              <input id="wc-city" type="text" placeholder="输入城市名，例如：北京" />
+              <button id="wc-search-btn" class="small">查询</button>
+            </div>
+          </div>
+          <div id="wc-result" class="wc-result">
+            <div class="wc-placeholder">输入城市并点击查询显示当前天气</div>
+          </div>
+          <div id="wc-error" class="wc-error hidden"></div>
+        </div>
       </div>
     </div>
 

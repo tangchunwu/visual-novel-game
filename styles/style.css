@@ -250,3 +250,63 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .wiping #wipe-overlay {
   animation: wipeLeft 500ms ease forwards;
 }
+
+/* Weather Card */
+.weather-card {
+  width: min(420px, 92vw);
+  background: var(--panel-solid);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: 0 12px 24px rgba(0,0,0,0.12);
+  margin: 16px auto 0;
+}
+.wc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.wc-header h3 {
+  margin: 0;
+}
+.wc-search {
+  display: flex;
+  gap: 8px;
+}
+#wc-city {
+  flex: 1;
+  padding: 8px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  font: inherit;
+  background: #fff;
+}
+#wc-result {
+  display: grid;
+  gap: 8px;
+}
+.wc-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.wc-emoji {
+  font-size: 1.8rem;
+}
+.wc-temp {
+  font-size: 2rem;
+  font-weight: 700;
+}
+.wc-meta {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.wc-error {
+  color: #ef4444;
+  font-size: 0.9rem;
+  margin-top: 8px;
+}
+.wc-placeholder {
+  color: var(--muted);
+}
