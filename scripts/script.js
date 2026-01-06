@@ -854,11 +854,11 @@ class MemoryExperience {
 
   setupScene() {
     this.scene.background = new THREE.Color(0x020617);
-    this.scene.fog = new THREE.FogExp2(0x020617, 0.06);
+    this.scene.fog = new THREE.FogExp2(0x020617, 0.045);
 
-    const ambient = new THREE.AmbientLight(0xffffff, 0.6);
+    const ambient = new THREE.AmbientLight(0xffffff, 0.5);
     this.scene.add(ambient);
-    const dir = new THREE.DirectionalLight(0xffffff, 0.4);
+    const dir = new THREE.DirectionalLight(0xffffff, 0.5);
     dir.position.set(5, 10, 8);
     this.scene.add(dir);
 
@@ -887,6 +887,26 @@ class MemoryExperience {
     const stars = new THREE.Points(geometry, material);
     stars.name = "BackgroundStars";
     this.scene.add(stars);
+
+    const dustCount = 600;
+    const dustPositions = new Float32Array(dustCount * 3);
+    for (let i = 0; i < dustCount; i++) {
+      const i3 = i * 3;
+      dustPositions[i3] = (Math.random() - 0.5) * 20;
+      dustPositions[i3 + 1] = (Math.random() - 0.5) * 12;
+      dustPositions[i3 + 2] = -Math.random() * 30 - 4;
+    }
+    const dustGeometry = new THREE.BufferGeometry();
+    dustGeometry.setAttribute("position", new THREE.BufferAttribute(dustPositions, 3));
+    const dustMaterial = new THREE.PointsMaterial({
+      color: 0x4c1d95,
+      size: 0.12,
+      transparent: true,
+      opacity: 0.45
+    });
+    const dust = new THREE.Points(dustGeometry, dustMaterial);
+    dust.name = "NearDust";
+    this.scene.add(dust);
   }
 
   createPath() {
@@ -897,13 +917,23 @@ class MemoryExperience {
       points.push(memoryCurvePosition(t));
     }
     const geometry = new THREE.BufferGeometry().setFromPoints(points);
-    const material = new THREE.LineBasicMaterial({
+    const coreMaterial = new THREE.LineBasicMaterial({
       color: 0x7dd3fc,
       transparent: true,
-      opacity: 0.65
+      opacity: 0.8
     });
-    this.pathLine = new THREE.Line(geometry, material);
+    this.pathLine = new THREE.Line(geometry, coreMaterial);
     this.scene.add(this.pathLine);
+
+    const haloGeometry = geometry.clone();
+    const haloMaterial = new THREE.LineBasicMaterial({
+      color: 0x1d4ed8,
+      transparent: true,
+      opacity: 0.25
+    });
+    this.pathHalo = new THREE.Line(haloGeometry, haloMaterial);
+    this.pathHalo.scale.setScalar(1.03);
+    this.scene.add(this.pathHalo);
   }
 
   createMemoryNodes() {
@@ -916,7 +946,9 @@ class MemoryExperience {
       const material = new THREE.MeshBasicMaterial({
         color: new THREE.Color(meta.color),
         transparent: true,
-        opacity: 0.9
+        opacity: 0.85,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
       });
       const mesh = new THREE.Mesh(baseGeometry, material);
       mesh.position.copy(position);
@@ -926,12 +958,14 @@ class MemoryExperience {
       mesh.userData.baseScale = baseScale;
 
       if (node.type === "milestone") {
-        const ringGeometry = new THREE.RingGeometry(0.4, 0.55, 32);
+        const ringGeometry = new THREE.RingGeometry(0.45, 0.7, 48);
         const ringMaterial = new THREE.MeshBasicMaterial({
           color: new THREE.Color(meta.color),
           side: THREE.DoubleSide,
           transparent: true,
-          opacity: 0.35
+          opacity: 0.4,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending
         });
         const ring = new THREE.Mesh(ringGeometry, ringMaterial);
         ring.position.copy(position);
@@ -1028,10 +1062,13 @@ class MemoryExperience {
     e.preventDefault();
   }
 
-  updateCamera() {
+  updateCamera(time) {
     const base = memoryCurvePosition(this.tCamera);
     const ahead = memoryCurvePosition(clamp(this.tCamera + 0.03, this.tMin, this.tMax));
-    this.camera.position.set(base.x + 0.2, base.y + 1.4, base.z + 6);
+    const wobbleX = 0.4 * Math.sin(time * 0.12);
+    const wobbleY = 0.25 * Math.sin(time * 0.18);
+    const lift = 1.6 + wobbleY;
+    this.camera.position.set(base.x + wobbleX, base.y + lift, base.z + 7);
     this.camera.lookAt(ahead);
   }
 
@@ -1042,8 +1079,13 @@ class MemoryExperience {
     const t = this.clock.getElapsedTime();
 
     const stars = this.scene.getObjectByName("BackgroundStars");
-    if (stars && stars.material && stars.material.uniforms == null) {
-      stars.rotation.y = t * 0.01;
+    if (stars) {
+      stars.rotation.y = t * 0.02;
+    }
+    const dust = this.scene.getObjectByName("NearDust");
+    if (dust) {
+      dust.rotation.y = t * 0.03;
+      dust.position.y = Math.sin(t * 0.12) * 0.6;
     }
 
     this.nodeMeshes.forEach((mesh) => {
@@ -1056,16 +1098,20 @@ class MemoryExperience {
       }
       mesh.scale.setScalar(scale);
       if (mesh.userData.ring) {
-        mesh.userData.ring.rotation.z = t * 0.08;
+        mesh.userData.ring.rotation.z = t * 0.04;
       }
     });
 
     if (this.pathLine && this.pathLine.material && this.pathLine.material.opacity != null) {
-      const baseOpacity = 0.65;
-      this.pathLine.material.opacity = baseOpacity + 0.06 * Math.sin(t * 0.6);
+      const baseOpacity = 0.8;
+      this.pathLine.material.opacity = baseOpacity + 0.08 * Math.sin(t * 0.6);
+    }
+    if (this.pathHalo && this.pathHalo.material && this.pathHalo.material.opacity != null) {
+      const baseOpacityHalo = 0.25;
+      this.pathHalo.material.opacity = baseOpacityHalo + 0.05 * Math.sin(t * 0.9);
     }
 
-    this.updateCamera();
+    this.updateCamera(t);
     this.renderer.render(this.scene, this.camera);
   }
 }
