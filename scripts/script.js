@@ -40,6 +40,20 @@ const devConsoleClose = $("#devconsole-close");
 const devSkipToEnd = $("#dev-skip-to-end");
 const devState = $("#dev-state");
 
+/* Memory screen DOM refs */
+const memoryScreen = $("#memory-screen");
+const memoryCanvas = $("#memory-canvas");
+const memoryBackBtn = $("#memory-back-btn");
+const memoryHintEl = $("#memory-hint");
+const memoryDetail = $("#memory-detail");
+const memoryDetailClose = $("#memory-detail-close");
+const memoryDetailDate = $(".memory-detail-date");
+const memoryDetailTags = $(".memory-detail-tags");
+const memoryDetailTitle = $(".memory-detail-title");
+const memoryDetailSummary = $(".memory-detail-summary");
+const memoryDetailAiNote = $(".memory-detail-ainote");
+const memoryViewDialogueBtn = $("#memory-view-dialogue");
+
 /* Persistence */
 const STORAGE_KEY = "vn_save_v1";
 const SETTINGS_KEY = "vn_settings_v1";
@@ -141,6 +155,9 @@ function goToTitle() {
   stopBgm();
   hideOverlay(choicesOverlay);
   hideOverlay(devConsole);
+  if (memoryScreen) {
+    memoryScreen.classList.remove("active");
+  }
   titleScreen.classList.add("active");
   gameScreen.classList.remove("active");
   continueBtn.disabled = !hasSave();
@@ -410,6 +427,11 @@ function delay(ms) {
 function nextAnimationFrame() {
   return new Promise((r) => requestAnimationFrame(() => r()));
 }
+function clamp(value, min, max) {
+  if (value < min) return min;
+  if (value > max) return max;
+  return value;
+}
 
 /* Dev Console */
 function toggleDevConsole(show) {
@@ -441,6 +463,32 @@ document.addEventListener("DOMContentLoaded", () => {
 
   continueBtn.addEventListener("click", continueGame);
   newGameBtn.addEventListener("click", startNewGame);
+
+  const memoryBtn = $("#memory-btn");
+  if (memoryBtn && memoryScreen && memoryCanvas) {
+    memoryBtn.addEventListener("click", () => {
+      enterMemoryScreen();
+    });
+  }
+
+  if (memoryBackBtn) {
+    memoryBackBtn.addEventListener("click", () => {
+      stopMemoryExperience();
+      goToTitle();
+    });
+  }
+  if (memoryDetailClose) {
+    memoryDetailClose.addEventListener("click", () => {
+      hideMemoryDetail();
+    });
+  }
+  if (memoryViewDialogueBtn) {
+    memoryViewDialogueBtn.addEventListener("click", () => {
+      if (currentMemoryNode) {
+        jumpToMemoryDialogue(currentMemoryNode);
+      }
+    });
+  }
 
   muteBtn.addEventListener("click", () => {
     bgm.muted = !bgm.muted;
@@ -604,3 +652,420 @@ document.addEventListener("DOMContentLoaded", () => {
     if (e.key === "Enter") wcSearchBtn.click();
   });
 });
+
+/* Memory Galaxy: data model */
+const MEMORY_NODES = [
+  {
+    id: "mem_scene1_morning",
+    date: "2026-01-01",
+    label: "A soft morning promise",
+    summary: "A quiet morning where you felt something in your life was about to change.",
+    emotion: "melancholy",
+    type: "daily",
+    intensity: 0.7,
+    t: 0.15,
+    dialogueRef: { sceneId: "scene1", lineIndex: 2 },
+    aiNote:
+      "That morning you did not have all the answers, but you allowed yourself to notice that something inside was开始想要改变."
+  },
+  {
+    id: "mem_scene1_choice",
+    date: "2026-01-02",
+    label: "Choosing a path",
+    summary: "You wondered whether to take the detour through the park or stay on the usual route.",
+    emotion: "growth",
+    type: "milestone",
+    intensity: 1.0,
+    t: 0.35,
+    dialogueRef: { sceneId: "scene1", lineIndex: 3 },
+    aiNote:
+      "You did not rush to give the 'right' answer. You paused, hesitated, and quietly asked yourself what you really wanted."
+  },
+  {
+    id: "mem_scene2_classroom",
+    date: "2026-01-03",
+    label: "A saved seat",
+    summary: "Someone saved you a seat, and for a moment, you felt seen.",
+    emotion: "warm",
+    type: "daily",
+    intensity: 0.8,
+    t: 0.65,
+    dialogueRef: { sceneId: "scene2", lineIndex: 1 },
+    aiNote:
+      "That simple gesture did not solve everything, but it reminded you that there are places in this world where你被预留了位置."
+  },
+  {
+    id: "mem_scene2_new_chapter",
+    date: "2026-01-04",
+    label: "A new chapter begins",
+    summary: "The bell rang, and you stepped into a new chapter of your story.",
+    emotion: "growth",
+    type: "milestone",
+    intensity: 0.9,
+    t: 0.85,
+    dialogueRef: { sceneId: "scene2", lineIndex: 4 },
+    aiNote:
+      "Nothing magical happened in that second, but you still chose to keep walking. Sometimes, this is already a very brave kind of beginning."
+  }
+];
+
+const EMOTION_META = {
+  melancholy: { label: "Melancholy · Reflection", color: "#4A6AFF" },
+  warm: { label: "Warmth · Healing", color: "#FFC875" },
+  release: { label: "Release", color: "#FF6A6A" },
+  growth: { label: "Growth · Hope", color: "#B28CFF" }
+};
+
+const MEMORY_HINTS = [
+  "Scroll or swipe to wander through your memory galaxy.",
+  "Tap a breathing star to revisit that moment.",
+  "You do not have to visit every memory today; just stay with the one that calls to you."
+];
+
+let memoryExperience = null;
+let currentMemoryNode = null;
+
+function getEmotionLabel(emotion) {
+  const meta = EMOTION_META[emotion];
+  return meta ? meta.label : "";
+}
+function getRandomMemoryHint() {
+  if (!MEMORY_HINTS.length) return "";
+  const idx = Math.floor(Math.random() * MEMORY_HINTS.length);
+  return MEMORY_HINTS[idx];
+}
+function setMemoryHint(text) {
+  if (!memoryHintEl) return;
+  memoryHintEl.textContent = text || "";
+}
+function formatMemoryTags(node) {
+  const pieces = [];
+  if (node.date) pieces.push(node.date);
+  if (node.emotion) {
+    const label = getEmotionLabel(node.emotion);
+    if (label) pieces.push(label);
+  }
+  if (node.type === "milestone") {
+    pieces.push("Milestone");
+  }
+  return pieces.join(" · ");
+}
+function showMemoryDetail(node) {
+  if (!node || !memoryDetail) return;
+  currentMemoryNode = node;
+  if (memoryDetailDate) memoryDetailDate.textContent = node.date || "";
+  if (memoryDetailTags) memoryDetailTags.textContent = formatMemoryTags(node);
+  if (memoryDetailTitle) memoryDetailTitle.textContent = node.label || "";
+  if (memoryDetailSummary) memoryDetailSummary.textContent = node.summary || "";
+  if (memoryDetailAiNote) memoryDetailAiNote.textContent = node.aiNote || "";
+  memoryDetail.classList.remove("hidden");
+}
+function hideMemoryDetail() {
+  if (!memoryDetail) return;
+  memoryDetail.classList.add("hidden");
+}
+async function jumpToMemoryDialogue(node) {
+  if (!node || !node.dialogueRef) return;
+  const ref = node.dialogueRef;
+  if (!Scenes[ref.sceneId]) return;
+  Engine.sceneId = ref.sceneId;
+  Engine.lineIndex = typeof ref.lineIndex === "number" ? ref.lineIndex : 0;
+  saveGame();
+  hideMemoryDetail();
+  stopMemoryExperience();
+  if (memoryScreen) {
+    memoryScreen.classList.remove("active");
+  }
+  await enterGame();
+}
+function enterMemoryScreen() {
+  if (!memoryScreen || !memoryCanvas) return;
+  titleScreen.classList.remove("active");
+  gameScreen.classList.remove("active");
+  memoryScreen.classList.add("active");
+  if (!window.THREE) {
+    setMemoryHint("Your browser does not support the 3D view, but your memories are still safe here.");
+    return;
+  }
+  if (!memoryExperience) {
+    memoryExperience = new MemoryExperience(memoryCanvas, MEMORY_NODES);
+  }
+  setMemoryHint(getRandomMemoryHint());
+  memoryExperience.start();
+}
+function stopMemoryExperience() {
+  if (memoryExperience) {
+    memoryExperience.stop();
+  }
+}
+
+/* Memory Galaxy: curve + renderer */
+function memoryCurvePosition(t) {
+  const amplitudeX = 4;
+  const amplitudeY = 1.5;
+  const lengthZ = 40;
+  const x = Math.sin(t * Math.PI * 2) * amplitudeX;
+  const y = Math.sin(t * Math.PI * 4) * amplitudeY * 0.35;
+  const z = -t * lengthZ;
+  return new THREE.Vector3(x, y, z);
+}
+
+class MemoryExperience {
+  constructor(canvas, nodes) {
+    this.canvas = canvas;
+    this.nodes = nodes || [];
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(
+      60,
+      canvas.clientWidth / canvas.clientHeight,
+      0.1,
+      200
+    );
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: true
+    });
+    this.renderer.setPixelRatio(window.devicePixelRatio || 1);
+    this.renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
+    this.clock = new THREE.Clock();
+
+    this.raycaster = new THREE.Raycaster();
+    this.mouse = new THREE.Vector2();
+    this.tCamera = 0.3;
+    this.tMin = 0;
+    this.tMax = 1;
+    this.running = false;
+
+    this.nodeMeshes = [];
+    this.hoveredNode = null;
+
+    this._onResize = this.handleResize.bind(this);
+    this._onPointerMove = this.handlePointerMove.bind(this);
+    this._onClick = this.handleClick.bind(this);
+    this._onWheel = this.handleWheel.bind(this);
+    this._onTouchStart = this.handleTouchStart.bind(this);
+    this._onTouchMove = this.handleTouchMove.bind(this);
+    this.touchLastY = null;
+
+    this.setupScene();
+    this.handleResize();
+  }
+
+  setupScene() {
+    this.scene.background = new THREE.Color(0x020617);
+    this.scene.fog = new THREE.FogExp2(0x020617, 0.06);
+
+    const ambient = new THREE.AmbientLight(0xffffff, 0.6);
+    this.scene.add(ambient);
+    const dir = new THREE.DirectionalLight(0xffffff, 0.4);
+    dir.position.set(5, 10, 8);
+    this.scene.add(dir);
+
+    this.createBackgroundStars();
+    this.createPath();
+    this.createMemoryNodes();
+  }
+
+  createBackgroundStars() {
+    const starCount = 1200;
+    const positions = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const i3 = i * 3;
+      positions[i3] = (Math.random() - 0.5) * 40;
+      positions[i3 + 1] = (Math.random() - 0.5) * 30;
+      positions[i3 + 2] = -Math.random() * 60 - 5;
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    const material = new THREE.PointsMaterial({
+      color: 0x38bdf8,
+      size: 0.08,
+      transparent: true,
+      opacity: 0.6
+    });
+    const stars = new THREE.Points(geometry, material);
+    stars.name = "BackgroundStars";
+    this.scene.add(stars);
+  }
+
+  createPath() {
+    const segments = 200;
+    const points = [];
+    for (let i = 0; i <= segments; i++) {
+      const t = i / segments;
+      points.push(memoryCurvePosition(t));
+    }
+    const geometry = new THREE.BufferGeometry().setFromPoints(points);
+    const material = new THREE.LineBasicMaterial({
+      color: 0x7dd3fc,
+      transparent: true,
+      opacity: 0.65
+    });
+    this.pathLine = new THREE.Line(geometry, material);
+    this.scene.add(this.pathLine);
+  }
+
+  createMemoryNodes() {
+    const baseGeometry = new THREE.SphereGeometry(0.25, 24, 24);
+    this.nodes.forEach((node) => {
+      const position = memoryCurvePosition(node.t);
+      const meta = EMOTION_META[node.emotion] || {
+        color: "#e5e7eb"
+      };
+      const material = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(meta.color),
+        transparent: true,
+        opacity: 0.9
+      });
+      const mesh = new THREE.Mesh(baseGeometry, material);
+      mesh.position.copy(position);
+      const baseScale = 0.7 + (node.intensity || 0.6);
+      mesh.scale.setScalar(baseScale);
+      mesh.userData.node = node;
+      mesh.userData.baseScale = baseScale;
+
+      if (node.type === "milestone") {
+        const ringGeometry = new THREE.RingGeometry(0.4, 0.55, 32);
+        const ringMaterial = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(meta.color),
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.35
+        });
+        const ring = new THREE.Mesh(ringGeometry, ringMaterial);
+        ring.position.copy(position);
+        ring.rotation.x = Math.PI / 2.5;
+        this.scene.add(ring);
+        mesh.userData.ring = ring;
+      }
+
+      this.scene.add(mesh);
+      this.nodeMeshes.push(mesh);
+    });
+  }
+
+  handleResize() {
+    const width = this.canvas.clientWidth;
+    const height = this.canvas.clientHeight;
+    if (width === 0 || height === 0) return;
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(width, height, false);
+  }
+
+  start() {
+    if (this.running) return;
+    this.running = true;
+    window.addEventListener("resize", this._onResize);
+    this.canvas.addEventListener("pointermove", this._onPointerMove);
+    this.canvas.addEventListener("click", this._onClick);
+    this.canvas.addEventListener("wheel", this._onWheel, { passive: true });
+    this.canvas.addEventListener("touchstart", this._onTouchStart, { passive: false });
+    this.canvas.addEventListener("touchmove", this._onTouchMove, { passive: false });
+    this.clock.start();
+    this.animate();
+  }
+
+  stop() {
+    if (!this.running) return;
+    this.running = false;
+    window.removeEventListener("resize", this._onResize);
+    this.canvas.removeEventListener("pointermove", this._onPointerMove);
+    this.canvas.removeEventListener("click", this._onClick);
+    this.canvas.removeEventListener("wheel", this._onWheel);
+    this.canvas.removeEventListener("touchstart", this._onTouchStart);
+    this.canvas.removeEventListener("touchmove", this._onTouchMove);
+  }
+
+  handlePointerMove(e) {
+    const rect = this.canvas.getBoundingClientRect();
+    this.mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    this.mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+    this.raycaster.setFromCamera(this.mouse, this.camera);
+    const hits = this.raycaster.intersectObjects(this.nodeMeshes, false);
+    const hit = hits.length ? hits[0].object : null;
+    if (hit !== this.hoveredNode) {
+      this.hoveredNode = hit;
+      if (this.hoveredNode && this.hoveredNode.userData && this.hoveredNode.userData.node) {
+        const node = this.hoveredNode.userData.node;
+        const emotionLabel = getEmotionLabel(node.emotion);
+        const base = node.label || "";
+        const suffix = emotionLabel ? " · " + emotionLabel : "";
+        setMemoryHint(base + suffix);
+      } else {
+        setMemoryHint(getRandomMemoryHint());
+      }
+    }
+  }
+
+  handleClick() {
+    if (!this.hoveredNode || !this.hoveredNode.userData || !this.hoveredNode.userData.node) return;
+    const node = this.hoveredNode.userData.node;
+    this.tCamera = clamp(node.t, this.tMin, this.tMax);
+    showMemoryDetail(node);
+  }
+
+  handleWheel(e) {
+    const delta = e.deltaY || e.wheelDelta || 0;
+    const factor = 0.0008;
+    this.tCamera = clamp(this.tCamera + delta * factor, this.tMin, this.tMax);
+  }
+
+  handleTouchStart(e) {
+    if (!e.touches || !e.touches.length) return;
+    this.touchLastY = e.touches[0].clientY;
+  }
+
+  handleTouchMove(e) {
+    if (!e.touches || !e.touches.length || this.touchLastY == null) return;
+    const y = e.touches[0].clientY;
+    const deltaY = y - this.touchLastY;
+    this.touchLastY = y;
+    const factor = 0.005;
+    this.tCamera = clamp(this.tCamera + deltaY * factor, this.tMin, this.tMax);
+    e.preventDefault();
+  }
+
+  updateCamera() {
+    const base = memoryCurvePosition(this.tCamera);
+    const ahead = memoryCurvePosition(clamp(this.tCamera + 0.03, this.tMin, this.tMax));
+    this.camera.position.set(base.x + 0.2, base.y + 1.4, base.z + 6);
+    this.camera.lookAt(ahead);
+  }
+
+  animate() {
+    if (!this.running) return;
+    requestAnimationFrame(() => this.animate());
+
+    const t = this.clock.getElapsedTime();
+
+    const stars = this.scene.getObjectByName("BackgroundStars");
+    if (stars && stars.material && stars.material.uniforms == null) {
+      stars.rotation.y = t * 0.01;
+    }
+
+    this.nodeMeshes.forEach((mesh) => {
+      const node = mesh.userData.node || {};
+      const baseScale = mesh.userData.baseScale || 1;
+      const pulse = 1 + 0.05 * Math.sin(t * 0.7 + (node.t || 0) * 8);
+      let scale = baseScale * pulse;
+      if (this.hoveredNode === mesh) {
+        scale *= 1.2;
+      }
+      mesh.scale.setScalar(scale);
+      if (mesh.userData.ring) {
+        mesh.userData.ring.rotation.z = t * 0.08;
+      }
+    });
+
+    if (this.pathLine && this.pathLine.material && this.pathLine.material.opacity != null) {
+      const baseOpacity = 0.65;
+      this.pathLine.material.opacity = baseOpacity + 0.06 * Math.sin(t * 0.6);
+    }
+
+    this.updateCamera();
+    this.renderer.render(this.scene, this.camera);
+  }
+}
