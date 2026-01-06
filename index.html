@@ -19,6 +19,7 @@
         <div class="menu">
           <button id="continue-btn" class="primary" disabled>Continue</button>
           <button id="newgame-btn" class="secondary">Start New Game</button>
+          <button id="memory-btn" class="secondary">Memory Galaxy</button>
         </div>
         <div id="weather-card" class="weather-card">
           <div class="wc-header">
@@ -58,6 +59,28 @@
       </div>
     </div>
 
+    <!-- Memory Screen -->
+    <div id="memory-screen" class="screen">
+      <canvas id="memory-canvas"></canvas>
+      <div id="memory-ui">
+        <button id="memory-back-btn" class="memory-back">← Back to Title</button>
+        <div id="memory-hint" class="memory-hint"></div>
+        <div id="memory-detail" class="memory-detail hidden">
+          <div class="memory-detail-card">
+            <button id="memory-detail-close" class="memory-detail-close">✕</button>
+            <div class="memory-detail-date"></div>
+            <div class="memory-detail-tags"></div>
+            <div class="memory-detail-title"></div>
+            <div class="memory-detail-summary"></div>
+            <div class="memory-detail-ainote"></div>
+            <div class="memory-detail-actions">
+              <button id="memory-view-dialogue" class="secondary small">Revisit this moment</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Choices Overlay -->
     <div id="choices-overlay" class="overlay hidden">
       <div class="choices-panel">
@@ -86,6 +109,7 @@
       </div>
     </div>
   </div>
+  <script src="https://unpkg.com/three@0.182.0/build/three.min.js"></script>
   <script src="scripts/script.js"></script>
 </body>
 </html>
